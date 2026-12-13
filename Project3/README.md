@@ -25,7 +25,7 @@ Here, we present an examination of three different machine learning models in cl
 
 ### Python Librarires
 
-Use the command `pip install numpy matplotlib sklearn jax seaborn` or replace `pip` with the preferred package manager.
+Use the command `pip install numpy matplotlib sklearn jax seaborn multiprocessing` or replace `pip` with the preferred package manager.
 
 ### AstroNN
 
@@ -49,10 +49,12 @@ The following libraries were used in this project:
 - [Scikit-learn](https://scikit-learn.org/stable/) – regression methods, cross-validation, and model evaluation.
 - [JAX](https://docs.jax.dev/) – automatic differentiation and numerical optimization.
 - [Seaborn](https://seaborn.pydata.org/) - statistical data visualization based on matplotlib.
+- [AstroNN](https://astronn.readthedocs.io/en/latest/index.html) - to load the Galaxy10 DECaLS dataset.
+- [multiprocessing](https://docs.python.org/3/library/multiprocessing.html) - parallelisation of the code.
 
 Other sources:
 
-- LeCun, Yann and Cortes, Corinna and Burges, CJ. (2010). MNIST handwritten digit database. Available at: http://yann.lecun.com/exdb/mnist. 
+- Leung, H. W., & Bovy, J. (2019). Deep learning of multi-element abundances from high-resolution spectroscopic data. *Monthly Notices of the Royal Astronomical Society, 483*(3), 3255–3277. https://doi.org/10.1093/mnras/sty3217
 
 ## Running the code
 
@@ -65,3 +67,14 @@ The entirety of the code for the Feed-Forward Neural Network is found in the Jup
 The entirety of the code for the Convolutional Neural Network is found in the Jupyter Notebook `CNN.ipynb`. To reproduce the results, simply run the code in the order of the cells.
 
 ### Random Forest
+#### Sci-kit
+The code for the Random Forest model is split into two: To run the scikit version of the Random Forest, check out the Jupyter Notebook `scikit_random_forest.ipynb`.
+
+#### Self-made Random Forest
+To use the code for our own Random Forest model, move directories to the `code` by running the command `cd code` (If you are in the `Project3` directory, if you are in the root directory run `cd Project3/code`. The code in contained in the file `main_random_forest.py`. A few disclaimers: 
+
+- The code is parallelised using "pool" in the multiprocessing library (see references for more details).
+- To use the parallelisation, you can decide how many cores the code can utilise by changing the variable `cores_values` in line 292. 
+- The library has some flags which must be turned on to tune the hyperparameters. The data saved in `data` however is the results from tuning those hyperparameters. A fair warning; the code can take up to 30 hours to run with the tuning. If you want to run the tuning code, turn the flag `cross_validation`  from False to True.
+
+Run the code by using the command `python main_random_forest.py`.
