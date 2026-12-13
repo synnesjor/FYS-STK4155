@@ -2,37 +2,36 @@ import numpy as np
 import matplotlib.pyplot as plt
 # import os
 import h5py
-from multiprocessing import Pool
-from sklearn.model_selection import train_test_split
 import time
+from sklearn.model_selection import train_test_split
+from multiprocessing import Pool
+from itertools import product
 from sklearn.metrics import confusion_matrix, ConfusionMatrixDisplay, balanced_accuracy_score
+from sklearn.model_selection import StratifiedKFold
+from sklearn.metrics import roc_curve, roc_auc_score
+from sklearn.metrics import f1_score, precision_score, recall_score
 
 SEED = 2026
 
+#Loading the data
 print("Loading data...")
 with h5py.File("../data/Galaxy10_DECals.h5", "r") as f:
-
     images = f["images"][:]
     labels = f["ans"][:]
-
 print("Images shape:", images.shape)
 print("Labels shape:", labels.shape)
-
 print("Data loaded!")
-
 print(type(images[0][0][0][0]))
 
 
-
 # Split into train and test
-
-from sklearn.model_selection import train_test_split
-
 train_idx, test_idx = train_test_split(np.arange(labels.shape[0]), test_size=0.2, random_state = SEED)
 train_images, train_labels, test_images, test_labels = images[train_idx], labels[train_idx], images[test_idx], labels[test_idx]
 
 
-import numpy as np
+# Functions needed for the decision trees, from Mortens algorithms
+# These functions are used for the splitting of the data in the nodes of the decision tree. Our default would be the gini index, 
+# but it is possible to use entropy or mse_impurity also.
 
 def gini(y, classes):
     """Eq. (7.7): G = 1 - sum_k p_k^2."""
@@ -50,7 +49,11 @@ def mse_impurity(y):
     return np.mean((y - y.mean())**2) if len(y) else 0.0
 
 
+
 class Node:
+    """
+    One node in the decision tree
+    """
     __slots__ = ("feature", "threshold", "left", "right", "value", "n")
 
     def __init__(self, value=None, n=0):
@@ -69,7 +72,6 @@ class DecisionTree:
     Zero-gain splits are allowed (XOR needs one); a node becomes a leaf only
     when no admissible split exists or a stopping rule fires.
     """
-
     def __init__(self, task="classification", criterion="gini", max_depth=None,
                  min_samples_split = 2, min_samples_leaf=1, max_features=None,
                  rng=None):
@@ -88,7 +90,7 @@ class DecisionTree:
 
     def _leaf_value(self, y):
         if self.task == "regression":
-            return y.mean()                              # the optimal constant
+            return y.mean()                        
         counts = [np.sum(y == c) for c in self.classes_]
         return self.classes_[int(np.argmax(counts))]     # majority vote
 
@@ -96,24 +98,24 @@ class DecisionTree:
         n, p = X.shape
         features = np.arange(p)
         if self.max_features is not None and self.max_features < p:
-            features = self.rng.permutation(p)           # random forest: a fresh random order
+            features = self.rng.permutation(p)         
         parent = self._impurity(y)
-        best_gain, best_j, best_t = -np.inf, None, None  # any admissible split beats "none"
+        best_gain, best_j, best_t = -np.inf, None, None  
         for rank, j in enumerate(features):
             if (self.max_features is not None and rank >= self.max_features
                     and best_j is not None):
-                break                                    # m features tried, one of them works
+                break                                   
             xs = X[:, j]
             uniq = np.unique(xs)
             if len(uniq) < 2:
                 continue
-            for t in (uniq[:-1] + uniq[1:]) / 2.0:       # candidate midpoints
+            for t in (uniq[:-1] + uniq[1:]) / 2.0:    
                 mask = xs <= t
                 nl, nr = mask.sum(), n - mask.sum()
                 if nl < self.min_samples_leaf or nr < self.min_samples_leaf:
                     continue
                 child = (nl / n) * self._impurity(y[mask]) + (nr / n) * self._impurity(y[~mask])
-                gain = parent - child                    # Eq. (7.10)
+                gain = parent - child                 
                 if gain > best_gain + 1e-12:
                     best_gain, best_j, best_t = gain, j, t
         return best_gain, best_j, best_t
@@ -124,7 +126,7 @@ class DecisionTree:
                 or len(np.unique(y)) == 1):
             return node
         gain, j, t = self._best_split(X, y)
-        if j is None:                                    # no admissible split (gain 0 is fine)
+        if j is None:                                    
             return node
         mask = X[:, j] <= t
         node.feature, node.threshold = j, t
@@ -159,12 +161,6 @@ class DecisionTree:
             return 1 if node.feature is None else c(node.left) + c(node.right)
         return c(self.root_)
 
-X_xor = np.array([[0, 0], [0, 1], [1, 0], [1, 1]], float)
-y_xor = np.array([0, 1, 1, 0])
-for crit in ["gini", "entropy"]:
-    t = DecisionTree("classification", crit).fit(X_xor, y_xor)
-    print(f"XOR, {crit:8s}: depth {t.depth()}, leaves {t.n_leaves()}, "
-          f"training accuracy {np.mean(t.predict(X_xor) == y_xor):.2f}")
 
 
 BLUE, RED, YELLOW, GREY, GREEN = "#004488", "#BB5566", "#DDAA33", "#777777", "#228833"
@@ -173,7 +169,9 @@ plt.rcParams.update({"font.size": 10, "axes.spines.top": True, "axes.spines.righ
 
 
 class BaggingClassifier:
-    """Bootstrap aggregation of unpruned trees, with out-of-bag scoring."""
+    """
+    Bootstrap aggregation of unpruned trees.
+    """
 
     def __init__(self, n_estimators=100, max_depth=None, min_samples_split = 2, max_features=None, min_samples_leaf=1,
                  rng=None):
@@ -212,25 +210,12 @@ class BaggingClassifier:
         votes = np.stack([t.predict(X) for t in self.trees_])
         return np.column_stack([np.mean(votes == c, axis=0) for c in self.classes_])
 
-    # def oob_score(self, X, y):
-    #     """Eq. (7.17): each point is scored by the trees that never saw it.
-    #     X, y must be the training rows in their original order."""
-    #     X, y = np.asarray(X, dtype=float), np.asarray(y)
-    #     tally = np.zeros((len(y), len(self.classes_)))
-    #     for tree, oob in zip(self.trees_, self.oob_):
-    #         if len(oob) == 0:
-    #             continue
-    #         pred = tree.predict(X[oob])
-    #         for k, c in enumerate(self.classes_):
-    #             tally[oob[pred == c], k] += 1
-    #     seen = tally.sum(axis=1) > 0
-    #     self.oob_coverage_ = seen.mean()                # fraction of rows with a vote
-    #     vote = self.classes_[np.argmax(tally[seen], axis=1)]
-    #     return np.mean(vote == y[seen])
 
 
 class RandomForestClassifier(BaggingClassifier):
-    """Bagging plus a random subset of m features at every split."""
+    """
+    Bagging plus a random subset of m features at every split.
+    """
 
     def __init__(self, n_estimators = 100, max_depth = None, min_samples_split = 2, max_features = "sqrt", min_samples_leaf = 1,
                  rng = None):
@@ -244,47 +229,38 @@ class RandomForestClassifier(BaggingClassifier):
 
 
 def preprocess(imgs, size = 64):
-    """Downsample (N, 256, 256, 3) -> (N, size, size, 3) by block-averaging, then flatten."""
+    """
+    This function changes the resolution from the original 256 x 256 pixels to a chosen resolution. The resolution must be a number 256 can be divided by. 
+    LLM TAG: ChatGPT wrote this snippet We chose the resolution, implemented, and tested it. 
+    """
     N, H, W, C = imgs.shape
-    f = H // size                                   # e.g. 256 // 16 = 16
-    small = imgs.reshape(N, size, f, size, f, C).mean(axis=(2, 4))   # (N, size, size, 3)
-    return small.reshape(N, -1) / 255.0             # (N, size*size*3)
+    f = H // size                                  
+    small = imgs.reshape(N, size, f, size, f, C).mean(axis=(2, 4))   
+    return small.reshape(N, -1) / 255.0            
 
+#Generate preprocessed images
 X_train = preprocess(train_images, size = 64)         # 64*64*3 = 12288 features
 X_test  = preprocess(test_images,  size = 64)
 print(X_train.shape, X_test.shape)
 
+
+#For the k-fold cross-validation, choose a subset of the training images, considering time restraints. (The model is still trained on the full set.)
 rng = np.random.default_rng(2026)
 sub = rng.choice(len(X_train), 8000, replace=False)
 X_tr, y_tr = X_train[sub], train_labels[sub]
 
-#from astroNN.datasets.galaxy10 import galaxy10cls_lookup
-classes = np.arange(10)
-
-counts = np.bincount(train_labels.astype(int), minlength=10)
 
 
-
-# full = DecisionTree("classification", "gini", min_samples_leaf=1).fit(X_tr, y_tr)
-# depths = range(1, full.depth() + 1)
-# acc_tr = [np.mean(predict_at_depth(full, X_tr, d) == y_tr) for d in depths]
-# acc_te = [np.mean(predict_at_depth(full, X_test, d) == test_labels) for d in depths]
-
-# fig, ax = plt.subplots(figsize=(6, 4))
-# ax.plot(depths, acc_tr, "o-", color=BLUE, label="train")
-# ax.plot(depths, acc_te, "s-", color=RED, label="test")
-# ax.axhline(counts.max() / counts.sum(), ls="--", color=GREY, label="majority baseline")
-# ax.set_xlabel("max depth"); ax.set_ylabel("accuracy"); ax.legend(frameon=False)
-# ax.set_title("Decision tree on Galaxy10 (16×16×3)")
-# fig.tight_layout(); fig.savefig("tree_acc_vs_depth.pdf")
-
-from sklearn.model_selection import StratifiedKFold
 
 def cross_validate_decision_tree(X, y, leaf, depth, trees, n_splits, min_split):
-    # y = np.array(y)
+    """
+    This function performes a stratified k-fold cross validation for the parameters max_depth, min_samples split,
+    min_samples_leaf, and n_estimators. The mean accuracy and standard error is rturned. 
+    """
+
     folds = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=2026)
 
-    # fold_scores_train = []
+   
     fold_scores_val = []
 
     n = 1
@@ -306,36 +282,16 @@ def cross_validate_decision_tree(X, y, leaf, depth, trees, n_splits, min_split):
         y_pred_val = full.predict(X_val_fold)
         acc_val = np.mean(y_pred_val == y_val_fold)
 
-        # acc_tr = np.mean(predict_at_depth(full, X_train_fold, depth) == y_train_fold)
-        # acc_val = np.mean(predict_at_depth(full, X_val_fold, depth) == y_val_fold)
-        # acc_val = predict_at_depth(full, X_val_fold, depth) #think this is correct, this is the "test"-set of the k-fold cross validation, not the actual test data
-
-        # full = DecisionTree("classification", "gini", max_depth = depth, min_samples_leaf = leaf).fit(X_train_fold, y_train_fold)
-        # depths = range(1, full.depth() + 1)
-        # acc_tr = [np.mean(predict_at_depth(full, X_train_fold, d) == y_train_fold) for d in depths]
-        # acc_te = [np.mean(predict_at_depth(full, X_val_fold, d) == y_val_fold) for d in depths] #think this is correct, this is the "test"-set of the k-fold cross validation, not the actual test data
-        # the test accuracy (acc_te) is the one we care about
-
-        # fold_scores_train.append(acc_train)
-        # print(f"Fold {n}, train score appended")
         fold_scores_val.append(acc_val)
         print(f"Fold {n}, validation score appended")
-
-
-        n += 1
-        # score = history["test_accuracy"][-1]
-        # fold_scores.append(score)
-
-        # print(f"Fold {fold + 1}: {score:.4f}")
 
     return np.mean(fold_scores_val), np.std(fold_scores_val, ddof=1) / np.sqrt(n_splits)
 
 
-from multiprocessing import Pool
-from itertools import product
+#define how many cores to run the parallelisation on
+cores_value = 1
 
-cores_value = 60
-
+#define the intervals to run the stratified k-fold cross validation over
 min_split_values = [2, 20]
 leaves = [5, 10, 15]
 depths = [2, 5, 8]
@@ -346,21 +302,25 @@ trees = [50, 100, 150]
 # depths = [2, 8, 10, 15]
 # trees = [150, 200, 250]
 
-# min_split_values = [50]
-# leaves = [1,2]
-# depths = [1,2]
-# trees = [1,2]
+min_split_values = [50]
+leaves = [1,2]
+depths = [1,2]
+trees = [1,2]
 
-
+#define the number of splits for the k-fold cross-validation
 n_split = 3
 
 
-train_file = f"../data/accuracy_kfold_crossval_train.txt"
-val_file = f"../data/accuracy_kfold_crossval_test.txt"
-
 results = []
 
+
+
 def run_combination(args):
+    """
+    This function runs the cross validation algortithm in cross_validation_tree, and takes the time.
+    
+    LLM tag: This snippet was written by ChatGPT, we implemented and tested it.
+    """
     X, y, leaf, dep, tree, n_splits, min_split = args
     t0 = time.time()
     print("run_combination arr started")
@@ -370,7 +330,18 @@ def run_combination(args):
 
     return leaf, dep, tree, min_split, arr, elapsed
 
-def select(X, y, depths, leaves, trees, n_split, min_split_vals):
+
+
+
+
+def select_parameters(X, y, depths, leaves, trees, n_split, min_split_vals):
+    """
+    This function runs the k-fold corss validation in parallell, using pool. It makes all the combinations of the various 
+    hyperparameter values we want to test, and runs the validaiton. 
+    
+    LLM tag: The sceleton for this code was written independently; ChatGPT helped with debugging, helped 
+    implement the run_combinations function, and helped getting the correct parameters out.
+    """
     print("selected started")
     save_accuracy = []
     save_parameters = []
@@ -400,13 +371,11 @@ def select(X, y, depths, leaves, trees, n_split, min_split_vals):
 
             counter +=1
 
-
     save_accuracy = np.array(save_accuracy)
     threshold = best_accuracy - best_sd
     eligible_indices = np.where(save_accuracy >= threshold)[0]
     eligible_parameters = [save_parameters[i] for i in eligible_indices]
                    
-
     print("Overall eligible parameters:")
     for i in eligible_indices:
         print(
@@ -416,20 +385,33 @@ def select(X, y, depths, leaves, trees, n_split, min_split_vals):
 
     # return best_parameters, best_accuracy, eligible_parameters
 
-# select(X_tr, y_tr, depths, leaves, trees, n_split, min_split_values)
 
 
-full = RandomForestClassifier(max_depth = 15, min_samples_split = 20, min_samples_leaf = 2, n_estimators = 1, rng = rng)
-# full = RandomForestClassifier(max_depth = 1, min_samples_split = 1, min_samples_leaf = 1, n_estimators = 2, rng = rng)
+#Decide whether to run the cross validation or not
+cross_validation = False
+if cross_validation:
+    select_parameters(X_tr, y_tr, depths, leaves, trees, n_split, min_split_values)
 
+#Train the full Random Forest model. Here, we use the full training set. 
+# full = RandomForestClassifier(max_depth = 15, min_samples_split = 20, min_samples_leaf = 2, n_estimators = 150, rng = rng) #use this when training the model
+full = RandomForestClassifier(max_depth = 5, min_samples_split = 5, min_samples_leaf = 2, n_estimators = 1, rng = rng) #for testing that code runs
+
+#Fit the model to the training data
 print("fitting")
 full.fit(X_train, train_labels)
 
+#Predict the test data
 print("predicting")
 y_pred_max = full.predict(X_test)
 
 print(y_pred_max)
 print(np.shape(y_pred_max))
+
+
+
+#-----------------------------------------------------------------------------------------------------------------------------------------------
+#Plot the confusion matrix
+print("Making confusion matrix")
 
 names = ["Disturbed", "Merging", "Round Smooth", "In-between Round Smooth",
          "Cigar Shaped Smooth", "Barred Spiral", "Unbarred Tight Spiral",
@@ -437,29 +419,27 @@ names = ["Disturbed", "Merging", "Round Smooth", "In-between Round Smooth",
 
 classes = np.arange(10)
 
-print("making confusion matrix")
 cm = confusion_matrix(test_labels, y_pred_max, labels=classes, normalize="true")
-print("cm", cm)
 
-print("plotting confusion mattix")
 fig, ax = plt.subplots(figsize=(8, 7))
 displayed_cm = ConfusionMatrixDisplay(cm, display_labels=names)
 displayed_cm.plot(ax=ax, cmap="Blues", values_format=".2f", colorbar=False)
 
-# Change size of numeric values inside matrix cells
+# Change size of numeric values inside matrix cells. ChatGPT helped with this snippet. 
 for text in displayed_cm.text_.ravel():
     text.set_fontsize(12)  # choose your desired size
 
-
 plt.setp(ax.get_xticklabels(), rotation=45, ha="right")
-#ax.set_title(f"FFNN {architecture}, $\\gamma$={gamma}, $\\lambda$={lam}")
 ax.tick_params(axis="both", labelsize=13)
 ax.set_ylabel("True label", fontsize = 13)
 ax.set_xlabel("Predicted label", fontsize = 13)
 fig.tight_layout()
-fig.savefig(f"test_confusion_matrix_random_forest_with_prec_and_everything_single_decision_tree.pdf")
-# plt.show()
+# fig.savefig(f"test_confusion_matrix_random_forest_with_prec_and_everything_single_decision_tree.pdf")
+plt.show()
+#-----------------------------------------------------------------------------------------------------------------------------------------------
 
+
+# Calculate values to quantify model: test accuracy, balanced accuracy, standard deviation, standard error.
 correct = (y_pred_max == test_labels).astype(float)
 
 test_accuracy = np.mean(correct)
@@ -478,14 +458,9 @@ print(f"Test balanced accuracy: {test_balanced_accuracy:.4f}")
 
 
 #-------------------------------------------------------------------------------------------------
-
-
-from sklearn.metrics import roc_curve, roc_auc_score
-from sklearn.metrics import f1_score, precision_score, recall_score
-
+# Plot the ROC-curves
 
 y_pred = full.predict(X_test)
-# predicted probability for each class, shape (n_test, 10)
 probs = full.predict_proba(X_test)
 
 precision_nan = precision_score(test_labels, y_pred, average = "weighted", zero_division = np.nan)
@@ -493,44 +468,25 @@ precision = precision_score(test_labels, y_pred, average = "weighted", zero_divi
 recall = recall_score(test_labels, y_pred, average = "weighted")
 f1 = f1_score(test_labels, y_pred, average = "weighted")
 
+#print values to quantify model
 print("precision_nan is", precision_nan)
 print("precision is", precision)
 print("recall is", recall)
 print("f1 is", f1)
-
-
 print("shape probs", np.shape(probs))
-# for each in probs:
-#     print(each)
 print("Prediction shape:", y_pred.shape)
 print("Probability shape:", probs.shape)
 
-
 correct = (y_pred_max == test_labels).astype(float)
-test_accuracy = np.mean(correct)
-test_balanced_accuracy = balanced_accuracy_score(test_labels, y_pred_max)
-
-#Standard deviation
-accuracy_sd = np.std(correct, ddof=1)
-
-#Standard error
-accuracy_se = accuracy_sd / np.sqrt(len(correct))
-
-print(f"Test accuracy: {test_accuracy:.4f} ({100 * test_accuracy:.2f}%)")
-print(f"Accuracy SD: {accuracy_sd:.4f}")
-print(f"Accuracy standard error: {accuracy_se:.4f} ({100 * accuracy_se:.2f}%)")
-print(f"Test balanced accuracy: {test_balanced_accuracy:.4f}")
-
-
 classes = np.arange(10)
 
 fig, axes = plt.subplots(2, 5, figsize=(16, 8), sharex=True, sharey=True)
 for k, ax in zip(classes, axes.ravel()):
-    y_true_k = (test_labels == k)                         # this class vs all others
+    y_true_k = (test_labels == k)                       
     fpr, tpr, _ = roc_curve(y_true_k, probs[:, k])
     auc_k = roc_auc_score(y_true_k, probs[:, k])
     
-    ax.plot([0, 1], [0, 1], ls="--", lw=1, color="#9a9a96")   # random guessing
+    ax.plot([0, 1], [0, 1], ls="--", lw=1, color="#9a9a96")  
     ax.plot(fpr, tpr, lw=2, color="#2a78d6")
     ax.set_title(f"{names[k]}\nAUC = {auc_k:.2f}", fontsize=16)
     ax.set_aspect("equal")
@@ -540,14 +496,10 @@ for ax in axes[1]:
     ax.set_xlabel("false positive rate", fontsize = 16)
 for ax in axes[:, 0]:
     ax.set_ylabel("true positive rate",fontsize = 16)
-#fig.suptitle(f"One-vs-rest ROC curves, FFNN {architecture}, $\\gamma$={gamma}, $\\lambda$={lam}")
 fig.tight_layout()
-fig.savefig(f"test_roc_random_forest_with_prec_and_everything_single_decision_tree.pdf")
-# plt.show()
+# fig.savefig(f"test_roc_random_forest_with_prec_and_everything_single_decision_tree.pdf")
+plt.show()
 
-# one summary number for the report
 print(f"macro-average AUC: {roc_auc_score(test_labels, probs, multi_class='ovr', average='macro'):.3f}")
-
-print("riktig")
 
 #------------------------------------------------------------------------------------------------------------
