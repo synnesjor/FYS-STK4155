@@ -29,7 +29,7 @@ Use the command `pip install numpy matplotlib sklearn jax seaborn multiprocessin
 
 ### AstroNN
 
-To access the Galaxy10 dataset used in this project, we refer to the "Getting Started" page for the documentation for AstroNN
+To access the Galaxy10 dataset used in this project, we refer to the "Getting Started" page for the documentation for
 [AstroNN](https://astronn.readthedocs.io/en/latest/quick_start.html). The general setup goes as follows (if the explanation here is insufficient, please refer to the link):
 
 Inside of `Project3` directory, run the command: `git clone --depth=1 https://github.com/henrysky/astroNN.git`.
