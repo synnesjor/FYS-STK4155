@@ -73,8 +73,8 @@ The code for the Random Forest model is split into two: To run the scikit versio
 #### Self-made Random Forest
 To use the code for our own Random Forest model, move directories to the `code` by running the command `cd code` (If you are in the `Project3` directory, if you are in the root directory run `cd Project3/code`. The code in contained in the file `main_random_forest.py`. A few disclaimers: 
 
-- The code is parallelised using "pool" in the multiprocessing library (see references for more details).
-- To use the parallelisation, you can decide how many cores the code can utilise by changing the variable `cores_values` in line 292. 
-- The library has some flags which must be turned on to tune the hyperparameters. The data saved in `data` however is the results from tuning those hyperparameters. A fair warning; the code can take up to 30 hours to run with the tuning. If you want to run the tuning code, turn the flag `cross_validation`  from False to True.
+- The code may be run in parallel using "pool" in the multiprocessing library (see references for more details). This is an option given in the code: simply set cross_validation_parallel to False if you do not want to run in parallel. If cross_validation_standard is set to True, the code is run without parallelizing the cross-validation. If both are False, neither of the cross-validation algorithms will run.
+- When running the cross-validation in parallel, you can decide how many cores the code can utilise by changing the variable `cores_values` in line 15. 
+- A fair warning; the code can take up to 30 hours to run with the tuning, if you use the suggested intervals.
 
 Run the code by using the command `python main_random_forest.py`.
