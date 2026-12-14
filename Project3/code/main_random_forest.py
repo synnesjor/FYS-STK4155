@@ -12,6 +12,13 @@ from sklearn.metrics import roc_curve, roc_auc_score
 from sklearn.metrics import f1_score, precision_score, recall_score
 
 SEED = 2026
+cores_value = 1 #define how many cores to run the parallelisation on
+n_split = 3 #define the number of splits for the k-fold cross-validation
+
+#Decide whether to run the cross validation or not, and whether to run in parallel
+cross_validation_parallel = False
+cross_validation_standard = True
+
 
 #Loading the data
 print("Loading data...")
@@ -71,6 +78,7 @@ class DecisionTree:
                   what turns bagging into a random forest.
     Zero-gain splits are allowed (XOR needs one); a node becomes a leaf only
     when no admissible split exists or a stopping rule fires.
+    LLM tag: Claude helped debugging when we added variables for the k-fold cross validation.
     """
     def __init__(self, task="classification", criterion="gini", max_depth=None,
                  min_samples_split = 2, min_samples_leaf=1, max_features=None,
@@ -171,6 +179,7 @@ plt.rcParams.update({"font.size": 10, "axes.spines.top": True, "axes.spines.righ
 class BaggingClassifier:
     """
     Bootstrap aggregation of unpruned trees.
+    LLM tag: Claude helped debugging when we added variables for the k-fold cross validation.
     """
 
     def __init__(self, n_estimators=100, max_depth=None, min_samples_split = 2, max_features=None, min_samples_leaf=1,
@@ -215,6 +224,7 @@ class BaggingClassifier:
 class RandomForestClassifier(BaggingClassifier):
     """
     Bagging plus a random subset of m features at every split.
+    LLM tag: Claude helped debugging when we added variables for the k-fold cross validation.
     """
 
     def __init__(self, n_estimators = 100, max_depth = None, min_samples_split = 2, max_features = "sqrt", min_samples_leaf = 1,
@@ -252,7 +262,7 @@ X_tr, y_tr = X_train[sub], train_labels[sub]
 
 
 
-def cross_validate_decision_tree(X, y, leaf, depth, trees, n_splits, min_split):
+def cross_validate_decision_tree(X, y, depth, leaf, trees, n_splits, min_split):
     """
     This function performes a stratified k-fold cross validation for the parameters max_depth, min_samples split,
     min_samples_leaf, and n_estimators. The mean accuracy and standard error is rturned. 
@@ -288,109 +298,138 @@ def cross_validate_decision_tree(X, y, leaf, depth, trees, n_splits, min_split):
     return np.mean(fold_scores_val), np.std(fold_scores_val, ddof=1) / np.sqrt(n_splits)
 
 
-#define how many cores to run the parallelisation on
-cores_value = 1
 
+#-----------------------------------------------------------------------------------------------------------------------------------
 #define the intervals to run the stratified k-fold cross validation over
-min_split_values = [2, 20]
-leaves = [5, 10, 15]
-depths = [2, 5, 8]
-trees = [50, 100, 150]
+# min_split_values = [2, 20]
+# leaves = [5, 10, 15]
+# depths = [2, 5, 8]
+# trees = [50, 100, 150]
 
 # min_split_values = [2, 5, 20, 50]
 # leaves = [5, 15, 20]
 # depths = [2, 8, 10, 15]
 # trees = [150, 200, 250]
 
-min_split_values = [50]
+min_split_values = [50] #this is mostly used as a test, as it is a quicker way to test if our implementations are correct.
 leaves = [1,2]
 depths = [1,2]
 trees = [1,2]
-
-#define the number of splits for the k-fold cross-validation
-n_split = 3
-
+#-----------------------------------------------------------------------------------------------------------------------------------
 
 results = []
 
 
+if cross_validation_parallel:
+    def run_combination(args):
+        """
+        This function runs the cross validation algortithm in cross_validation_tree, and takes the time.
+        
+        LLM tag: This snippet was written by ChatGPT, we implemented and tested it.
+        """
+        X, y, leaf, dep, tree, n_splits, min_split = args
+        t0 = time.time()
+        print("run_combination arr started")
+        arr = cross_validate_decision_tree(X, y, leaf, dep, tree, n_splits, min_split)
+        print("run_combination arr ended")
+        elapsed = time.time() - t0
 
-def run_combination(args):
-    """
-    This function runs the cross validation algortithm in cross_validation_tree, and takes the time.
-    
-    LLM tag: This snippet was written by ChatGPT, we implemented and tested it.
-    """
-    X, y, leaf, dep, tree, n_splits, min_split = args
-    t0 = time.time()
-    print("run_combination arr started")
-    arr = cross_validate_decision_tree(X, y, leaf, dep, tree, n_splits, min_split)
-    print("run_combination arr ended")
-    elapsed = time.time() - t0
-
-    return leaf, dep, tree, min_split, arr, elapsed
-
-
+        return leaf, dep, tree, min_split, arr, elapsed
 
 
+    def select_parameters(X, y, depths, leaves, trees, n_split, min_split_vals):
+        """
+        This function runs the k-fold corss validation in parallell, using pool. It makes all the combinations of the various 
+        hyperparameter values we want to test, and runs the validaiton. 
+        
+        LLM tag: The sceleton for this code was written independently; ChatGPT helped with debugging, helped 
+        implement the run_combinations function, and helped getting the correct parameters out.
+        """
+        print("selected started")
+        save_accuracy = []
+        save_parameters = []
+        best_sd = []
+        best_parameters = None
+        best_accuracy = 0
 
-def select_parameters(X, y, depths, leaves, trees, n_split, min_split_vals):
-    """
-    This function runs the k-fold corss validation in parallell, using pool. It makes all the combinations of the various 
-    hyperparameter values we want to test, and runs the validaiton. 
-    
-    LLM tag: The sceleton for this code was written independently; ChatGPT helped with debugging, helped 
-    implement the run_combinations function, and helped getting the correct parameters out.
-    """
-    print("selected started")
-    save_accuracy = []
-    save_parameters = []
-    best_sd = []
+
+        print("making combinations started")
+        combinations = [(X, y, leaf, dep, tree, n_split, min_split)for leaf, dep, tree, min_split in product(depths, leaves, trees, min_split_vals)]
+        print("making combinations done")
+
+        counter = 0
+        with Pool(cores_value) as pool:
+            # Submit all combinations to the worker pool
+            print("pool started")
+            for leaf, dep, tree, min_split, arr, elapsed in pool.imap_unordered(run_combination, combinations):
+                print(f"Values: mean={arr[0]:.4f}," f"SD={arr[1]:.4f}, "f"time: {elapsed:.0f} s", f"- For leaf = {leaf}, depth = {dep}, trees = {tree}, and min_splits = {min_split}")
+
+                save_parameters.append((leaf, dep, tree, min_split))
+                save_accuracy.append(arr[0])
+
+                if arr[0] > best_accuracy:
+                    best_parameters = (leaf, dep, tree, min_split)
+                    best_accuracy = arr[0]
+                    best_sd = arr[1]
+
+                counter +=1
+
+        save_accuracy = np.array(save_accuracy)
+        threshold = best_accuracy - best_sd
+        eligible_indices = np.where(save_accuracy >= threshold)[0]
+        eligible_parameters = [save_parameters[i] for i in eligible_indices]
+                    
+        print("Overall eligible parameters:")
+        for i in eligible_indices:
+            print(
+                f"Eligible parameter: {save_parameters[i]}" f"with accuracy {save_accuracy[i]:.4f}")
+
+        print(f"Best min_leaf: {best_parameters[0]}; " f"Best max_depth: {best_parameters[1]}; " f"Best number of trees: {best_parameters[2]}; " f"Best n_splits: {best_parameters[3]}")
+
+        # return best_parameters, best_accuracy, eligible_parameters
+
+
+    select_parameters(X_tr, y_tr, depths, leaves, trees, n_split, min_split_values)
+
+if cross_validation_standard:
+
     best_parameters = None
-    best_accuracy = 0
-
-
-    print("making combinations started")
-    combinations = [(X, y, leaf, dep, tree, n_split, min_split)for leaf, dep, tree, min_split in product(depths, leaves, trees, min_split_vals)]
-    print("making combinations done")
-
-    counter = 0
-    with Pool(cores_value) as pool:
-        # Submit all combinations to the worker pool
-        print("pool started")
-        for leaf, dep, tree, min_split, arr, elapsed in pool.imap_unordered(run_combination, combinations):
-            print(f"Values: mean={arr[0]:.4f}," f"SD={arr[1]:.4f}, "f"time: {elapsed:.0f} s", f"- For leaf = {leaf}, depth = {dep}, trees = {tree}, and min_splits = {min_split}")
-
-            save_parameters.append((leaf, dep, tree, min_split))
-            save_accuracy.append(arr[0])
-
-            if arr[0] > best_accuracy:
-                best_parameters = (leaf, dep, tree, min_split)
-                best_accuracy = arr[0]
-                best_sd = arr[1]
-
-            counter +=1
-
+    best_accuracy = 0 
+    save_parameters = []
+    save_accuracy = []
+    n_splits = n_split
+    
+    # the actual search
+    for depth in depths:
+        for leaf in leaves:
+            for tree in trees:
+                for min_split in min_split_values:
+                    print(f"For depth: {depth}, leaf: {leaf}, trees: {tree}, min_split: {min_split}:")
+                    t0 = time.time()
+                    cv_mean, cv_sd = cross_validate_decision_tree(X_tr, y_tr, depth, leaf, tree, n_splits, min_split)
+                    print(f"Values: mean={cv_mean:.4f}", f"SD={cv_sd:.4f}", f"time: ({round(time.time()-t0)} s)")
+                    save_parameters.append((depth, leaf, tree, min_split))
+                    save_accuracy.append(cv_mean)
+                    if cv_mean > best_accuracy:
+                        best_parameters = (depth, leaf, tree, min_split)
+                        best_accuracy = cv_mean
+                        threshold = cv_mean - cv_sd # Minus, since we want higher values
+                
+    
+    # retrieving the acquired results
     save_accuracy = np.array(save_accuracy)
-    threshold = best_accuracy - best_sd
-    eligible_indices = np.where(save_accuracy >= threshold)[0]
+    within_one_sd = save_accuracy >= threshold
+    eligible_indices = np.where(within_one_sd)[0]
+
     eligible_parameters = [save_parameters[i] for i in eligible_indices]
-                   
+
     print("Overall eligible parameters:")
     for i in eligible_indices:
-        print(
-            f"Eligible parameter: {save_parameters[i]}" f"with accuracy {save_accuracy[i]:.4f}")
+        print(f"Eligible parameter: {save_parameters[i]} " f"with accuracy {save_accuracy[i]:.4f} ")
 
-    print(f"Best min_leaf: {best_parameters[0]}; " f"Best max_depth: {best_parameters[1]}; " f"Best number of trees: {best_parameters[2]}; " f"Best n_splits: {best_parameters[3]}")
-
-    # return best_parameters, best_accuracy, eligible_parameters
+    print(f"Best depth: {best_parameters[0]}; Best leaf: {best_parameters[1]}; Best number of trees: {best_parameters[2]}; Best minimum split: {best_parameters[3]}")
 
 
-
-#Decide whether to run the cross validation or not
-cross_validation = False
-if cross_validation:
-    select_parameters(X_tr, y_tr, depths, leaves, trees, n_split, min_split_values)
 
 #Train the full Random Forest model. Here, we use the full training set. 
 # full = RandomForestClassifier(max_depth = 15, min_samples_split = 20, min_samples_leaf = 2, n_estimators = 150, rng = rng) #use this when training the model
@@ -406,7 +445,6 @@ y_pred_max = full.predict(X_test)
 
 print(y_pred_max)
 print(np.shape(y_pred_max))
-
 
 
 #-----------------------------------------------------------------------------------------------------------------------------------------------
