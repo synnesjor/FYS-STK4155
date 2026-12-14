@@ -40,6 +40,8 @@ Run the command: `python -m pip install .`.
 
 Then return to the directory of the Project3 with `cd ..`.
 
+For the main_random_forest.py file, the data is imported slightly differently. Here you must download this file: https://www.astro.utoronto.ca/~hleung/shared/Galaxy10/Galaxy10_DECals.h5, and place it in the data folder in this repository.
+
 ## Sources and documentation
 
 The following libraries were used in this project:
