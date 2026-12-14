@@ -450,7 +450,8 @@ print(np.shape(y_pred_max))
 
 
 #-----------------------------------------------------------------------------------------------------------------------------------------------
-#Plot the confusion matrix
+# Plot the confusion matrix
+# LLM tag: Used Claude to debug parts of this code to get the visuals of the confusion matrix how we wanted. 
 print("Making confusion matrix")
 
 names = ["Disturbed", "Merging", "Round Smooth", "In-between Round Smooth",
@@ -499,6 +500,7 @@ print(f"Test balanced accuracy: {test_balanced_accuracy:.4f}")
 
 #-------------------------------------------------------------------------------------------------
 # Plot the ROC-curves
+# LLM tag: Used Claude to debug parts of this code to get the visuals of the ROC-curves how we wanted. 
 
 y_pred = full.predict(X_test)
 probs = full.predict_proba(X_test)
