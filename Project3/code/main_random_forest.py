@@ -17,7 +17,7 @@ n_split = 3 #define the number of splits for the k-fold cross-validation
 
 #Decide whether to run the cross validation or not, and whether to run in parallel
 cross_validation_parallel = False
-cross_validation_standard = True
+cross_validation_standard = False
 
 
 #Loading the data
@@ -434,8 +434,8 @@ if cross_validation_standard:
 
 
 #Train the full Random Forest model. Here, we use the full training set. 
-# full = RandomForestClassifier(max_depth = 15, min_samples_split = 20, min_samples_leaf = 2, n_estimators = 150, rng = rng) #use this when training the model
-full = RandomForestClassifier(max_depth = 5, min_samples_split = 5, min_samples_leaf = 2, n_estimators = 1, rng = rng) #for testing that code runs
+full = RandomForestClassifier(max_depth = 15, min_samples_split = 20, min_samples_leaf = 2, n_estimators = 1, rng = rng) #use this when training the model
+# full = RandomForestClassifier(max_depth = 5, min_samples_split = 5, min_samples_leaf = 2, n_estimators = 1, rng = rng) #for testing that code runs
 
 #Fit the model to the training data
 print("fitting")
@@ -504,18 +504,50 @@ y_pred = full.predict(X_test)
 probs = full.predict_proba(X_test)
 
 precision_nan = precision_score(test_labels, y_pred, average = "weighted", zero_division = np.nan)
+precision_nan_per_class = precision_score(test_labels, y_pred, average = None, zero_division = np.nan)
 precision = precision_score(test_labels, y_pred, average = "weighted", zero_division = "warn")
+precision_per_class = precision_score(test_labels, y_pred, average = None, zero_division = "warn")
 recall = recall_score(test_labels, y_pred, average = "weighted")
 f1 = f1_score(test_labels, y_pred, average = "weighted")
+f1_per_class = f1_score(test_labels, y_pred, average = None)
 
 #print values to quantify model
 print("precision_nan is", precision_nan)
+print("precision_nan per class is", precision_nan_per_class)
 print("precision is", precision)
+print("precision per class is is", precision_per_class)
 print("recall is", recall)
 print("f1 is", f1)
+print("f1 per class is", f1_per_class)
 print("shape probs", np.shape(probs))
 print("Prediction shape:", y_pred.shape)
 print("Probability shape:", probs.shape)
+
+
+
+def count_nodes(node):
+    """Returns (total nodes, leaves) below this node."""
+    if node is None:
+        return 0, 0
+    left, right = getattr(node, "left", None), getattr(node, "right", None)
+    if left is None and right is None:          # leaf
+        return 1, 1
+    nl, ll = count_nodes(left)
+    nr, lr = count_nodes(right)
+    return 1 + nl + nr, ll + lr
+
+# Your forest: adapt "trees" and "root" to your attribute names
+totals = [count_nodes(tree.root) for tree in forest.trees]
+n_nodes  = sum(t[0] for t in totals)
+n_leaves = sum(t[1] for t in totals)
+print("nodes:", n_nodes, " leaves:", n_leaves,
+      " mean nodes per tree:", n_nodes / len(totals))
+
+# Single tree:
+print(count_nodes(single_tree.root))
+
+
+
 
 correct = (y_pred_max == test_labels).astype(float)
 classes = np.arange(10)
