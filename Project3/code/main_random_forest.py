@@ -339,7 +339,7 @@ if cross_validation_parallel:
 
     def select_parameters(X, y, depths, leaves, trees, n_split, min_split_vals):
         """
-        This function runs the k-fold corss validation in parallell, using pool. It makes all the combinations of the various 
+        This function runs the k-fold cross validation in parallell, using pool. It makes all the combinations of the various 
         hyperparameter values we want to test, and runs the validaiton. 
         
         LLM tag: The sceleton for this code was written independently; ChatGPT helped with debugging, helped 
@@ -392,7 +392,9 @@ if cross_validation_parallel:
     select_parameters(X_tr, y_tr, depths, leaves, trees, n_split, min_split_values)
 
 if cross_validation_standard:
-
+    """
+    This function runs the standard (not in parallell) k-fold cosss validation. We use it to tune the best hyperparameters. 
+    """
     best_parameters = None
     best_accuracy = 0 
     save_parameters = []
