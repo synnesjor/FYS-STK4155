@@ -17,7 +17,7 @@ n_split = 3 #define the number of splits for the k-fold cross-validation
 
 #Decide whether to run the cross validation or not, and whether to run in parallel
 cross_validation_parallel = False
-cross_validation_standard = True
+cross_validation_standard = False
 
 
 #Loading the data
